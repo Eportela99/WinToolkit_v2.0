@@ -1,0 +1,603 @@
+===============================================================
+  WinToolkit v2.0 - PC Repair Commands Reference
+  Created By Enrique_P.F
+===============================================================
+
+All commands below require Administrator privileges.
+They are organized in the recommended execution order
+for a full system repair workflow.
+
+
+===============================================================
+  RECOMMENDED REPAIR ORDER
+===============================================================
+
+  1. DISM Check Health
+  2. DISM Scan Health
+  3. DISM Restore Health
+  4. SFC Scan Now
+  5. Check Disk
+
+This order ensures the Windows image is repaired first (DISM),
+then system files are verified and fixed (SFC), and finally
+the disk is checked for filesystem errors (chkdsk).
+
+
+===============================================================
+  1. DISM COMMANDS (Deployment Image Servicing and Management)
+===============================================================
+
+DISM is used to repair the Windows system image. If the image
+is corrupted, SFC cannot repair system files because it relies
+on the image as a source. Always run DISM before SFC.
+
+---------------------------------------------------------------
+1a. CHECK HEALTH
+---------------------------------------------------------------
+Command:
+  DISM.exe /Online /Cleanup-Image /CheckHealth
+
+What it does:
+  Performs a quick check to determine if the Windows image has
+  been flagged as corrupted. This does NOT scan the image — it
+  only checks if a previous scan left a corruption marker.
+
+  This is the fastest DISM check (usually takes seconds).
+
+Possible results:
+  - "No component store corruption detected" = image is healthy
+  - "The component store is repairable" = corruption found,
+    run Restore Health to fix it
+
+---------------------------------------------------------------
+1b. SCAN HEALTH
+---------------------------------------------------------------
+Command:
+  DISM.exe /Online /Cleanup-Image /ScanHealth
+
+What it does:
+  Performs a thorough scan of the Windows component store for
+  corruption. Unlike Check Health, this actually examines every
+  file in the component store.
+
+  This can take 10-30 minutes depending on system speed.
+
+Possible results:
+  - "No component store corruption detected" = image is healthy
+  - "The component store is repairable" = corruption found,
+    run Restore Health to fix it
+
+---------------------------------------------------------------
+1c. RESTORE HEALTH
+---------------------------------------------------------------
+Command:
+  DISM.exe /Online /Cleanup-Image /RestoreHealth
+
+What it does:
+  Scans the Windows image for corruption AND automatically
+  repairs any issues found. It downloads replacement files
+  from Windows Update (internet connection required).
+
+  This can take 15-45 minutes. Do not interrupt this process.
+
+  If Windows Update is not available, you can specify a local
+  source using:
+    DISM /Online /Cleanup-Image /RestoreHealth /Source:D:\sources\install.wim
+
+Possible results:
+  - "The restore operation completed successfully" = fixed
+  - Errors may indicate network issues or severely corrupted
+    image requiring a repair install
+
+---------------------------------------------------------------
+1d. COMPONENT CLEANUP
+---------------------------------------------------------------
+Command:
+  DISM.exe /Online /Cleanup-Image /StartComponentCleanup
+
+What it does:
+  Cleans up superseded (old) versions of Windows components
+  from the component store (WinSxS folder). This reclaims
+  disk space by removing previous versions of updated
+  components that are no longer needed.
+
+  Note: After running this, you cannot uninstall previously
+  installed updates.
+
+  Typically frees 1-5 GB of disk space.
+
+---------------------------------------------------------------
+1e. ANALYZE COMPONENT STORE
+---------------------------------------------------------------
+Command:
+  DISM.exe /Online /Cleanup-Image /AnalyzeComponentStore
+
+What it does:
+  Reports the size of the component store (WinSxS folder) and
+  whether a cleanup is recommended. Shows:
+  - Size of component store on disk
+  - Shared with Windows (hardlinks)
+  - Backups and disabled features
+  - Cache and temporary data
+  - Date of last cleanup
+  - Recommended cleanup: Yes/No
+
+  Use this before Component Cleanup to see how much space
+  can be recovered.
+
+
+===============================================================
+  2. SFC COMMANDS (System File Checker)
+===============================================================
+
+SFC verifies and repairs protected Windows system files by
+comparing them against the cached copies in the component
+store. Run DISM Restore Health first to ensure the source
+image is intact.
+
+---------------------------------------------------------------
+2a. SFC SCAN NOW
+---------------------------------------------------------------
+Command:
+  sfc /scannow
+
+What it does:
+  Scans ALL protected system files and replaces corrupted or
+  modified files with the correct version from the component
+  store.
+
+  This typically takes 10-30 minutes.
+
+  Note: SFC uses the WriteConsole API for output, which means
+  its output cannot be captured via standard redirection.
+  WinToolkit reads results from the CBS.log file instead:
+    C:\Windows\Logs\CBS\CBS.log
+  Look for lines containing [SR] for scan results.
+
+Possible results:
+  - "Windows Resource Protection did not find any integrity
+    violations" = all system files are intact
+  - "Windows Resource Protection found corrupt files and
+    successfully repaired them" = issues found and fixed
+  - "Windows Resource Protection found corrupt files but was
+    unable to fix some of them" = run DISM Restore Health
+    first, then retry SFC
+
+---------------------------------------------------------------
+2b. SFC VERIFY ONLY
+---------------------------------------------------------------
+Command:
+  sfc /verifyonly
+
+What it does:
+  Scans all protected system files but does NOT repair them.
+  Only reports which files are corrupted or modified.
+
+  Use this to check system file integrity without making
+  any changes. Useful for assessment before deciding to
+  run a full repair.
+
+
+===============================================================
+  3. DISK TOOLS
+===============================================================
+
+---------------------------------------------------------------
+3a. CHECK DISK (SCAN)
+---------------------------------------------------------------
+Command:
+  chkdsk C: /scan
+
+What it does:
+  Scans the specified drive for filesystem errors, bad sectors,
+  and metadata inconsistencies without taking the volume
+  offline. This is the "online scan" mode available on NTFS
+  volumes in Windows 8 and later.
+
+  The /scan flag performs an online scan and automatic repair
+  of issues that can be fixed without dismounting the volume.
+
+  For a full repair (fixes all errors, requires reboot):
+    chkdsk C: /f /r
+    /f = Fix filesystem errors
+    /r = Locate bad sectors and recover readable data
+
+  Note: The drive letter is selectable in WinToolkit's UI.
+
+---------------------------------------------------------------
+3b. DRIVE HEALTH
+---------------------------------------------------------------
+Command:
+  powershell.exe -NoProfile -Command "Get-PhysicalDisk |
+    Format-List FriendlyName, MediaType, HealthStatus,
+    OperationalStatus, Size"
+
+What it does:
+  Queries the Storage Spaces subsystem for the health status
+  of all physical disks in the system. Reports:
+  - FriendlyName: manufacturer and model
+  - MediaType: SSD, HDD, or Unspecified
+  - HealthStatus: Healthy, Warning, or Unhealthy
+  - OperationalStatus: OK, Degraded, Lost Communication, etc.
+  - Size: total capacity
+
+  "Warning" or "Unhealthy" status indicates the drive may
+  be failing. Back up data immediately.
+
+---------------------------------------------------------------
+3c. DEFRAG ANALYSIS
+---------------------------------------------------------------
+Command:
+  defrag C: /A /U
+
+What it does:
+  Analyzes the specified drive for fragmentation without
+  performing any optimization. Reports the current
+  fragmentation percentage.
+
+  /A = Analyze only (do not optimize)
+  /U = Print progress to screen
+
+  For SSDs, Windows performs TRIM optimization instead of
+  traditional defragmentation. The defrag tool automatically
+  detects drive type and adjusts behavior.
+
+  To actually optimize the drive:
+    defrag C: /O /U
+    /O = Perform the proper optimization for the media type
+
+  Note: Do NOT defragment SSDs with /D (traditional defrag).
+  Use /O which sends TRIM commands instead.
+
+---------------------------------------------------------------
+3d. DISK INFO
+---------------------------------------------------------------
+Command:
+  powershell.exe -NoProfile -Command "Get-Disk |
+    Format-List Number, FriendlyName, OperationalStatus,
+    HealthStatus, PartitionStyle, Size"
+
+What it does:
+  Lists all disks recognized by the system with:
+  - Number: disk index (0, 1, 2, etc.)
+  - FriendlyName: manufacturer/model name
+  - OperationalStatus: Online, Offline, Missing
+  - HealthStatus: Healthy, Warning, Unhealthy
+  - PartitionStyle: GPT or MBR
+  - Size: total raw capacity
+
+  This uses the Storage Management WMI provider, which is
+  more reliable than the older Win32_DiskDrive class.
+
+
+===============================================================
+  4. BATTERY & POWER
+===============================================================
+
+---------------------------------------------------------------
+4a. BATTERY REPORT
+---------------------------------------------------------------
+Command:
+  powercfg /batteryreport /output "%TEMP%\battery-report.html"
+
+What it does:
+  Generates a detailed HTML report about the battery, including:
+  - Battery design capacity vs. current full charge capacity
+  - Battery life estimates over time
+  - Recent usage history (AC vs. battery)
+  - Charge/discharge cycles
+  - Battery capacity history (degradation over time)
+
+  The report is saved and automatically opened in the browser.
+
+  Key metric: Compare "Design Capacity" vs "Full Charge
+  Capacity". If full charge is below 50% of design, the
+  battery should be replaced.
+
+  Note: Only works on laptops/tablets with batteries.
+
+---------------------------------------------------------------
+4b. ENERGY REPORT
+---------------------------------------------------------------
+Command:
+  powercfg /energy /output "%TEMP%\energy-report.html"
+
+What it does:
+  Monitors the system for 60 seconds and generates a detailed
+  energy efficiency report. Identifies:
+  - Errors: critical power issues (devices not entering sleep,
+    USB devices preventing suspend)
+  - Warnings: inefficient power settings
+  - Informational: current power configuration details
+
+  The report includes recommendations for improving battery
+  life and reducing power consumption.
+
+  This command takes 60 seconds to complete (monitoring phase).
+
+---------------------------------------------------------------
+4c. SLEEP STUDY
+---------------------------------------------------------------
+Command:
+  powercfg /sleepstudy /output "%TEMP%\sleepstudy-report.html"
+
+What it does:
+  Generates a report on Modern Standby (Connected Standby)
+  behavior over the past 3 days. Shows:
+  - Sleep session durations
+  - Top offenders keeping the system awake
+  - Battery drain during sleep
+  - Wake sources
+
+  Only available on systems that support Modern Standby
+  (most laptops from 2016 onward). Will return an error
+  on desktop PCs or older laptops using S3 sleep.
+
+---------------------------------------------------------------
+4d. POWER PLANS
+---------------------------------------------------------------
+Command:
+  powercfg /list
+
+What it does:
+  Lists all power plans configured on the system. Shows:
+  - Power plan GUID
+  - Power plan name (Balanced, High Performance, Power Saver)
+  - Which plan is currently active (marked with asterisk *)
+
+  To change the active power plan:
+    powercfg /setactive <GUID>
+
+  To create a custom power plan:
+    powercfg /duplicatescheme <source-GUID>
+
+
+===============================================================
+  5. NETWORK RESET
+===============================================================
+
+---------------------------------------------------------------
+5a. FLUSH DNS
+---------------------------------------------------------------
+Command:
+  ipconfig /flushdns
+
+What it does:
+  Clears the local DNS resolver cache. This forces Windows
+  to re-query DNS servers for all domain name lookups.
+
+  Use when:
+  - Websites aren't loading but internet works
+  - You recently changed DNS servers
+  - A website's IP address has changed
+  - Getting "DNS_PROBE_FINISHED_NXDOMAIN" errors
+
+  This is safe and non-destructive. The cache rebuilds
+  automatically as you browse.
+
+---------------------------------------------------------------
+5b. RESET WINSOCK
+---------------------------------------------------------------
+Command:
+  netsh winsock reset
+
+What it does:
+  Resets the Winsock catalog to its default configuration.
+  Winsock is the Windows Sockets API that handles all network
+  communication. Corrupted Winsock entries can cause:
+  - Complete loss of internet connectivity
+  - DNS resolution failures
+  - Applications unable to connect to the internet
+  - "Limited connectivity" errors
+
+  IMPORTANT: Requires a system restart to take effect.
+
+  This removes all Winsock LSP (Layered Service Providers)
+  that have been installed. Some VPN or antivirus software
+  may need to be reinstalled after this reset.
+
+---------------------------------------------------------------
+5c. RESET TCP/IP
+---------------------------------------------------------------
+Command:
+  netsh int ip reset
+
+What it does:
+  Resets the entire TCP/IP stack by rewriting the registry
+  keys used by TCP/IP. This is equivalent to removing and
+  reinstalling the TCP/IP protocol. Fixes:
+  - IP address conflicts
+  - Inability to obtain IP from DHCP
+  - Routing table corruption
+  - Network connectivity loss after malware removal
+
+  IMPORTANT: Requires a system restart to take effect.
+
+  This rewrites these registry keys:
+    HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters
+    HKLM\SYSTEM\CurrentControlSet\Services\DHCP\Parameters
+
+---------------------------------------------------------------
+5d. RELEASE / RENEW IP
+---------------------------------------------------------------
+Command:
+  ipconfig /release & ipconfig /renew
+
+What it does:
+  Two commands run in sequence:
+
+  /release - Releases the current DHCP-assigned IP address.
+  The network adapter temporarily loses its IP configuration.
+
+  /renew - Requests a new IP address from the DHCP server.
+  The adapter gets a fresh IP, subnet mask, gateway, and
+  DNS server addresses.
+
+  Use when:
+  - IP address conflict with another device
+  - Network changes (new router, new subnet)
+  - DHCP lease issues
+  - After connecting to a different network
+
+  Note: Only affects DHCP-assigned addresses. Static IP
+  configurations are not changed by this command.
+
+
+===============================================================
+  6. SYSTEM TOOLS
+===============================================================
+
+---------------------------------------------------------------
+6a. SYSTEM INFO
+---------------------------------------------------------------
+Command:
+  systeminfo
+
+What it does:
+  Displays comprehensive system configuration information:
+  - OS name, version, build number
+  - System manufacturer and model
+  - Processor type and speed
+  - Total and available physical memory
+  - Network adapter configurations
+  - Installed hotfixes (list of KB numbers)
+  - Original install date and system boot time
+  - Page file location and size
+  - Domain/workgroup membership
+  - Hyper-V requirements
+
+  This command queries WMI and can take 10-30 seconds.
+
+---------------------------------------------------------------
+6b. CLEAR TEMP FILES
+---------------------------------------------------------------
+Command:
+  del /q/f/s "%TEMP%\*" 2>nul
+  del /q/f/s "C:\Windows\Temp\*" 2>nul
+
+What it does:
+  Deletes all temporary files from two locations:
+
+  1. User temp folder (%TEMP%):
+     Usually C:\Users\<username>\AppData\Local\Temp
+     Contains temporary files created by applications,
+     installers, and the operating system for the
+     current user.
+
+  2. System temp folder (C:\Windows\Temp):
+     Contains temporary files created by Windows services,
+     system processes, and other users.
+
+  Flags:
+    /q = Quiet mode (no confirmation prompts)
+    /f = Force delete read-only files
+    /s = Delete from all subdirectories
+    2>nul = Suppress error messages for files in use
+
+  Files currently in use by running programs will be skipped
+  (cannot be deleted while locked). This is safe — Windows
+  will recreate temp files as needed.
+
+  Can typically free 500 MB to several GB of disk space.
+
+---------------------------------------------------------------
+6c. RESET WINDOWS UPDATE
+---------------------------------------------------------------
+Command:
+  net stop wuauserv
+  net stop cryptSvc
+  net stop bits
+  net stop msiserver
+  ren C:\Windows\SoftwareDistribution SoftwareDistribution.old
+  ren C:\Windows\System32\catroot2 catroot2.old
+  net start wuauserv
+  net start cryptSvc
+  net start bits
+  net start msiserver
+
+What it does:
+  Completely resets the Windows Update system by:
+
+  1. Stopping 4 related services:
+     - wuauserv (Windows Update)
+     - cryptSvc (Cryptographic Services)
+     - bits (Background Intelligent Transfer Service)
+     - msiserver (Windows Installer)
+
+  2. Renaming 2 cache/data folders:
+     - SoftwareDistribution: contains downloaded updates,
+       update history, and the datastore. Renaming forces
+       Windows to create a fresh copy.
+     - catroot2: contains signatures for Windows Update
+       packages. Renaming forces re-verification.
+
+  3. Restarting all 4 services.
+
+  Use when:
+  - Windows Update is stuck or failing with errors
+  - Updates download but fail to install
+  - Update history shows repeated failures
+  - Error codes: 0x80070002, 0x80240034, 0x8007000d, etc.
+
+  The old folders (SoftwareDistribution.old, catroot2.old)
+  can be safely deleted after confirming updates work again.
+
+---------------------------------------------------------------
+6d. REPAIR WMI REPOSITORY
+---------------------------------------------------------------
+Command:
+  winmgmt /salvagerepository
+
+What it does:
+  Attempts to repair the WMI (Windows Management
+  Instrumentation) repository by salvaging what can be
+  recovered and rebuilding the rest.
+
+  WMI is used by:
+  - PowerShell (Get-WmiObject, Get-CimInstance)
+  - System management tools (SCCM, monitoring agents)
+  - Many system scripts and applications
+  - Windows itself for hardware/software queries
+
+  Symptoms of a corrupt WMI repository:
+  - "Invalid class" or "Provider load failure" errors
+  - System information tools returning blank data
+  - Group Policy processing failures
+  - SCCM client not reporting properly
+
+  Alternative commands if salvage doesn't work:
+    winmgmt /verifyrepository   (check for inconsistencies)
+    winmgmt /resetrepository    (rebuild from scratch - last resort,
+                                 loses all custom WMI data)
+
+
+===============================================================
+  TIPS
+===============================================================
+
+- Always run DISM before SFC. SFC relies on the component
+  store being intact. If the store is corrupted, SFC cannot
+  repair files properly.
+
+- After network reset commands (Winsock, TCP/IP), restart
+  the computer for changes to take effect.
+
+- Check Disk with /f /r flags requires a reboot to run on
+  the system drive. The /scan flag works without rebooting.
+
+- Battery and Sleep Study reports only work on laptops.
+  Desktop PCs will get an error for these commands.
+
+- Clearing temp files is safe. Files in use are automatically
+  skipped. Windows recreates needed temp files automatically.
+
+- The Windows Update reset is the most comprehensive fix for
+  update problems. Delete the .old folders once updates work.
+
+- If a command seems stuck, use the Stop button. Some commands
+  (like DISM Restore Health) can legitimately take 30+ minutes.
+
+
+===============================================================
+  Created By Enrique_P.F | WinToolkit v2.0
+===============================================================

@@ -1,0 +1,3 @@
+Install-Module -Name PS2EXE 
+
+Invoke-PS2EXE -InputFile "file.ps1" -OutputFile "file.exe" -Icon "icon.ico"
